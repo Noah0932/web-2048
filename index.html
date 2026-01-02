@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>2048 云端版</title>
+    <style>
+        :root {
+            --bg-color: #faf8ef;
+            --grid-bg-color: #bbada0;
+            --cell-bg-color: #cdc1b4;
+            --text-color: #776e65;
+            --tile-text-light: #f9f6f2;
+            --tile-text-dark: #776e65;
+            --grid-gap: 15px;
+            --grid-padding: 15px;
+        }
+        @media screen and (max-width: 520px) {
+            :root { --grid-gap: 10px; --grid-padding: 10px; }
+        }
+        body {
+            margin: 0; padding: 0;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            font-family: "Clear Sans", "Helvetica Neue", Arial, sans-serif;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            min-height: 100vh; overflow-x: hidden; user-select: none;
+        }
+        .container { width: 100%; max-width: 500px; padding: 20px; box-sizing: border-box; }
+        .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+        .title { font-size: 48px; font-weight: bold; margin: 0; color: #776e65; }
+        .scores-container { display: flex; gap: 5px; }
+        .score-box { background: #bbada0; padding: 5px 15px; border-radius: 3px; color: white; text-align: center; min-width: 50px; }
+        .score-label { font-size: 11px; text-transform: uppercase; color: #eee4da; }
+        .score-value { font-size: 20px; font-weight: bold; }
+        .sub-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+        .intro { font-size: 16px; line-height: 1.5; color: #776e65; }
+        .btn-group { display: flex; gap: 10px; }
+        .game-btn { background: #8f7a66; color: white; border: none; padding: 10px 20px; font-size: 16px; font-weight: bold; border-radius: 3px; cursor: pointer; transition: background 0.2s; }
+        .game-btn:hover { background: #9f8b77; }
+        .rank-btn { background: #e6c15c; }
+        .rank-btn:hover { background: #efce73; }
+        .game-container { position: relative; background: var(--grid-bg-color); padding: var(--grid-padding); border-radius: 6px; width: 100%; height: 0; padding-bottom: 100%; box-sizing: border-box; touch-action: none; }
+        .grid-container { position: absolute; top: var(--grid-padding); left: var(--grid-padding); right: var(--grid-padding); bottom: var(--grid-padding); display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(4, 1fr); gap: var(--grid-gap); }
+        .grid-cell { background: var(--cell-bg-color); border-radius: 3px; width: 100%; height: 100%; }
+        .tile-container { position: absolute; top: var(--grid-padding); left: var(--grid-padding); right: var(--grid-padding); bottom: var(--grid-padding); z-index: 2; }
+        .tile { position: absolute; width: calc((100% - 3 * var(--grid-gap)) / 4); height: calc((100% - 3 * var(--grid-gap)) / 4); border-radius: 3px; background: #eee4da; color: var(--tile-text-dark); font-weight: bold; display: flex; justify-content: center; align-items: center; font-size: 35px; transition: transform 100ms ease-in-out, top 100ms ease-in-out, left 100ms ease-in-out; animation: appear 200ms ease; top: 0; left: 0; }
+        @keyframes appear { 0% { opacity: 0; transform: scale(0); } 100% { opacity: 1; transform: scale(1); } }
+        @keyframes pop { 0% { transform: scale(1); } 50% { transform: scale(1.2); } 100% { transform: scale(1); } }
+        .tile-merged { animation: pop 200ms ease; z-index: 20; }
+        .tile-2 { background: #eee4da; } .tile-4 { background: #ede0c8; } .tile-8 { background: #f2b179; color: var(--tile-text-light); }
+        .tile-16 { background: #f59563; color: var(--tile-text-light); } .tile-32 { background: #f67c5f; color: var(--tile-text-light); } .tile-64 { background: #f65e3b; color: var(--tile-text-light); }
+        .tile-128 { background: #edcf72; color: var(--tile-text-light); font-size: 30px; } .tile-256 { background: #edcc61; color: var(--tile-text-light); font-size: 30px; }
+        .tile-512 { background: #edc850; color: var(--tile-text-light); font-size: 30px; } .tile-1024 { background: #edc53f; color: var(--tile-text-light); font-size: 25px; }
+        .tile-2048 { background: #edc22e; color: var(--tile-text-light); font-size: 25px; } .tile-super { background: #3c3a32; color: var(--tile-text-light); font-size: 20px; }
+        .game-message { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(238, 228, 218, 0.9); z-index: 100; display: flex; flex-direction: column; justify-content: center; align-items: center; border-radius: 6px; opacity: 0; pointer-events: none; transition: opacity 0.5s ease; }
+        .game-message.show { opacity: 1; pointer-events: all; }
+        .game-message p { font-size: 60px; font-weight: bold; margin: 0 0 20px 0; }
+        .input-group { display: flex; gap: 10px; margin-bottom: 20px; }
+        .name-input { padding: 10px; font-size: 16px; border: 2px solid #8f7a66; border-radius: 3px; outline: none; }
+        
+        /* Rank Modal */
+        .modal-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); display: none; justify-content: center; align-items: center; z-index: 1000; }
+        .modal-overlay.open { display: flex; }
+        .modal-content { background: #faf8ef; padding: 20px; border-radius: 6px; width: 90%; max-width: 400px; max-height: 80vh; overflow-y: auto; position: relative; }
+        .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; border-bottom: 2px solid #bbada0; padding-bottom: 10px; }
+        .modal-title { font-size: 24px; font-weight: bold; color: #776e65; margin: 0; }
+        .close-btn { background: none; border: none; font-size: 24px; cursor: pointer; color: #776e65; }
+        .rank-list { list-style: none; padding: 0; margin: 0; }
+        .rank-item { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #d8d4d0; font-size: 18px; color: #776e65; }
+        .rank-num { font-weight: bold; width: 30px; }
+        .rank-name { flex-grow: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 10px; }
+        .rank-score { font-weight: bold; color: #8f7a66; }
+        
+        /* Footer ICP */
+        .footer {
+            margin-top: 30px;
+            text-align: center;
+            font-size: 13px;
+            color: #999;
+            width: 100%;
+            padding-bottom: 20px;
+        }
+        
+        @media screen and (max-width: 520px) {
+            .container { width: 100%; padding: 10px; }
+            .title { font-size: 36px; }
+            .tile { font-size: 24px; }
+            .game-message p { font-size: 40px; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1 class="title">2048</h1>
+            <div class="scores-container">
+                <div class="score-box">
+                    <div class="score-label">当前分数</div>
+                    <div class="score-value" id="score">0</div>
+                </div>
+                <div class="score-box">
+                    <div class="score-label">最高分数</div>
+                    <div class="score-value" id="best-score">0</div>
+                </div>
+            </div>
+        </div>
+        <div class="sub-header">
+            <div class="intro">合并数字到达 <strong>2048!</strong></div>
+            <div class="btn-group">
+                <button class="game-btn rank-btn" onclick="game.toggleRanking()">🏆 排行榜</button>
+                <button class="game-btn" onclick="game.restart()">新游戏</button>
+            </div>
+        </div>
+        <div class="game-container" id="game-container">
+            <div class="game-message" id="game-message">
+                <p id="message-text">游戏结束!</p>
+                <div class="input-group" id="submit-area" style="display:none;">
+                    <input type="text" id="player-name" class="name-input" placeholder="输入名字 (Max 10)" maxlength="10">
+                    <button class="game-btn" onclick="game.submitScore()">上传</button>
+                </div>
+                <button class="game-btn" onclick="game.restart()">再玩一次</button>
+            </div>
+            <div class="grid-container">
+                <div class="grid-cell"></div><div class="grid-cell"></div><div class="grid-cell"></div><div class="grid-cell"></div>
+                <div class="grid-cell"></div><div class="grid-cell"></div><div class="grid-cell"></div><div class="grid-cell"></div>
+                <div class="grid-cell"></div><div class="grid-cell"></div><div class="grid-cell"></div><div class="grid-cell"></div>
+                <div class="grid-cell"></div><div class="grid-cell"></div><div class="grid-cell"></div><div class="grid-cell"></div>
+            </div>
+            <div class="tile-container" id="tile-container"></div>
+        </div>
+        
+        <div class="footer">
+            皖ICP备2025092209号
+        </div>
+    </div>
+
+    <!-- Modal -->
+    <div class="modal-overlay" id="rank-modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title">排行榜 (Top 10)</h2>
+                <button class="close-btn" onclick="game.toggleRanking()">×</button>
+            </div>
+            <ul class="rank-list" id="rank-list">
+                <li class="empty-rank">加载中...</li>
+            </ul>
+        </div>
+    </div>
+
+    <script>
+        // ===========================================
+        // 配置区域：请在此处填入你的 Cloudflare Worker 地址
+        // 例如: https://your-worker-name.username.workers.dev
+        // 如果是本地调试，可能是 http://127.0.0.1:8787
+        // ===========================================
+        const API_BASE_URL = "https://2048.niuma.edu.kg"; 
+
+        class Game2048 {
+            constructor() {
+                this.gridSize = 4;
+                this.grid = [];
+                this.score = 0;
+                this.bestScore = localStorage.getItem('bestScore') || 0;
+                this.over = false;
+                this.won = false;
+                this.keepPlaying = false;
+                this.tileContainer = document.getElementById('tile-container');
+                this.scoreDisplay = document.getElementById('score');
+                this.bestScoreDisplay = document.getElementById('best-score');
+                this.messageContainer = document.getElementById('game-message');
+                this.messageText = document.getElementById('message-text');
+                this.submitArea = document.getElementById('submit-area');
+                this.rankModal = document.getElementById('rank-modal');
+                this.rankList = document.getElementById('rank-list');
+                this.playerNameInput = document.getElementById('player-name');
+                this.updateBestScore();
+                this.setupInput();
+                this.restart();
+            }
+
+            restart() {
+                this.over = false; this.won = false; this.keepPlaying = false; this.score = 0;
+                this.grid = Array(this.gridSize).fill().map(() => Array(this.gridSize).fill(null));
+                this.tileContainer.innerHTML = '';
+                this.messageContainer.classList.remove('show');
+                this.submitArea.style.display = 'none';
+                this.updateScore(0);
+                this.addRandomTile(); this.addRandomTile();
+                this.render();
+            }
+
+            // --- 排行榜 API 调用 (已修改为调用后端) ---
+            toggleRanking() {
+                if (this.rankModal.style.display !== 'flex') {
+                    this.rankModal.style.display = 'flex';
+                    this.loadLeaderboard();
+                } else {
+                    this.rankModal.style.display = 'none';
+                }
+            }
+
+            async loadLeaderboard() {
+                this.rankList.innerHTML = '<li class="empty-rank">加载中...</li>';
+                
+                // 检查是否配置了 API 地址
+                if (!API_BASE_URL && window.location.hostname !== 'localhost') {
+                    console.warn("请在 index.html 中配置 API_BASE_URL");
+                }
+                const url = API_BASE_URL ? `${API_BASE_URL}/api/rankings` : '/api/rankings';
+
+                try {
+                    const res = await fetch(url);
+                    const scores = await res.json();
+                    this.renderLeaderboard(scores);
+                } catch (e) {
+                    console.error("加载失败", e);
+                    this.rankList.innerHTML = '<li class="empty-rank">加载失败 (请检查 API 地址)</li>';
+                }
+            }
+
+            renderLeaderboard(scores) {
+                this.rankList.innerHTML = '';
+                if (!scores || scores.length === 0) {
+                    this.rankList.innerHTML = '<li class="empty-rank">暂无排名</li>';
+                    return;
+                }
+                scores.forEach((item, index) => {
+                    const li = document.createElement('li');
+                    li.className = 'rank-item';
+                    li.innerHTML = '<span class="rank-num">' + (index + 1) + '</span>' +
+                        '<span class="rank-name">' + this.escapeHtml(item.name) + '</span>' +
+                        '<span class="rank-score">' + item.score + '</span>';
+                    this.rankList.appendChild(li);
+                });
+            }
+
+            async submitScore() {
+                const name = this.playerNameInput.value.trim();
+                if (!name) return alert("请输入名字");
+                const btn = this.submitArea.querySelector('button');
+                btn.disabled = true; btn.textContent = "上传中...";
+
+                const url = API_BASE_URL ? `${API_BASE_URL}/api/score` : '/api/score';
+
+                try {
+                    await fetch(url, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ name: name, score: this.score })
+                    });
+                    btn.textContent = "上传成功!";
+                    setTimeout(() => {
+                        this.submitArea.style.display = 'none';
+                        btn.disabled = false; btn.textContent = "上传";
+                        this.toggleRanking();
+                    }, 1000);
+                } catch (e) {
+                    console.error(e);
+                    alert("上传失败");
+                    btn.disabled = false; btn.textContent = "上传";
+                }
+            }
+
+            escapeHtml(text) {
+                const div = document.createElement('div');
+                div.textContent = text;
+                return div.innerHTML;
+            }
+            // --- 游戏逻辑 ---
+            handleGameOver(won) {
+                if (won) { this.messageText.textContent = "你赢了!"; this.keepPlaying = true; }
+                else { this.over = true; this.messageText.textContent = "游戏结束!"; }
+                this.messageContainer.classList.add('show');
+                if (this.score > 0) {
+                    this.submitArea.style.display = 'flex';
+                    this.playerNameInput.value = ''; this.playerNameInput.focus();
+                }
+            }
+
+            addRandomTile() {
+                const emptyCells = [];
+                for (let r=0; r<this.gridSize; r++) for (let c=0; c<this.gridSize; c++) if (!this.grid[r][c]) emptyCells.push({r, c});
+                if (emptyCells.length > 0) {
+                    const rc = emptyCells[Math.floor(Math.random() * emptyCells.length)];
+                    this.grid[rc.r][rc.c] = { value: Math.random() < 0.9 ? 2 : 4, id: Math.random().toString(36).substr(2, 9) };
+                }
+            }
+            updateScore(add) {
+                this.score += add; this.scoreDisplay.textContent = this.score;
+                if (this.score > this.bestScore) { this.bestScore = this.score; localStorage.setItem('bestScore', this.bestScore); this.updateBestScore(); }
+            }
+            updateBestScore() { this.bestScoreDisplay.textContent = this.bestScore; }
+            move(dir) {
+                if (this.over) return;
+                const vector = this.getVector(dir);
+                const traversals = this.buildTraversals(vector);
+                let moved = false;
+                this.prepareTiles();
+                traversals.x.forEach(x => {
+                    traversals.y.forEach(y => {
+                        const cell = {x, y}; const tile = this.grid[y][x];
+                        if (tile) {
+                            const pos = this.findFarthestPosition(cell, vector);
+                            const next = pos.next; const nextTile = this.cellContent(next);
+                            if (nextTile && nextTile.value === tile.value && !nextTile.mergedFrom) {
+                                const merged = { value: tile.value * 2, id: Math.random().toString(36).substr(2, 9), mergedFrom: [tile, nextTile] };
+                                this.grid[next.y][next.x] = merged; this.grid[y][x] = null;
+                                this.updateScore(merged.value);
+                                if (merged.value === 2048 && !this.keepPlaying) { this.won = true; this.handleGameOver(true); }
+                                moved = true;
+                            } else {
+                                this.grid[y][x] = null; this.grid[pos.farthest.y][pos.farthest.x] = tile;
+                                if (x !== pos.farthest.x || y !== pos.farthest.y) moved = true;
+                            }
+                        }
+                    });
+                });
+                if (moved) {
+                    this.addRandomTile(); this.render();
+                    if (!this.won && !this.movesAvailable()) this.handleGameOver(false);
+                }
+            }
+            getVector(dir) { const map = {0:{x:0, y:-1}, 1:{x:1, y:0}, 2:{x:0, y:1}, 3:{x:-1, y:0}}; return map[dir]; }
+            buildTraversals(vec) {
+                const t = {x: [], y: []}; for(let i=0; i<this.gridSize; i++) { t.x.push(i); t.y.push(i); }
+                if (vec.x === 1) t.x.reverse(); if (vec.y === 1) t.y.reverse(); return t;
+            }
+            findFarthestPosition(cell, vec) {
+                let prev; do { prev = cell; cell = {x: prev.x + vec.x, y: prev.y + vec.y}; } while (this.withinBounds(cell) && this.cellAvailable(cell));
+                return {farthest: prev, next: cell};
+            }
+            withinBounds(pos) { return pos.x >= 0 && pos.x < this.gridSize && pos.y >= 0 && pos.y < this.gridSize; }
+            cellAvailable(cell) { return !this.cellContent(cell); }
+            cellContent(cell) { if (this.withinBounds(cell)) return this.grid[cell.y][cell.x]; return null; }
+            prepareTiles() { this.grid.forEach(r => r.forEach(t => { if(t) { t.mergedFrom = null; } })); }
+            movesAvailable() {
+                return this.grid.some((r, row) => r.some((t, col) => {
+                    if (!t) return true;
+                    const val = t.value;
+                    const right = col < 3 ? this.grid[row][col+1] : null;
+                    const down = row < 3 ? this.grid[row+1][col] : null;
+                    return (right && right.value === val) || (down && down.value === val);
+                }));
+            }
+            render() {
+                this.tileContainer.innerHTML = '';
+                for (let r=0; r<this.gridSize; r++) for (let c=0; c<this.gridSize; c++) {
+                    const t = this.grid[r][c];
+                    if (t) {
+                        const el = document.createElement('div');
+                        el.className = 'tile tile-' + (t.value > 2048 ? 'super' : t.value);
+                        if (t.mergedFrom) el.classList.add('tile-merged');
+                        el.textContent = t.value;
+                        el.style.left = 'calc(' + c + ' * (100% + var(--grid-gap)) / 4)';
+                        el.style.top = 'calc(' + r + ' * (100% + var(--grid-gap)) / 4)';
+                        this.tileContainer.appendChild(el);
+                    }
+                }
+            }
+            setupInput() {
+                document.addEventListener('keydown', e => {
+                    if (this.rankModal.style.display === 'flex' || document.activeElement === this.playerNameInput) return;
+                    const map = {38:0, 39:1, 40:2, 37:3, 87:0, 68:1, 83:2, 65:3};
+                    if (map[e.keyCode] !== undefined) { e.preventDefault(); this.move(map[e.keyCode]); }
+                });
+                const gc = document.getElementById('game-container');
+                let sx, sy;
+                gc.addEventListener('touchstart', e => { if(e.touches.length > 1) return; sx = e.touches[0].clientX; sy = e.touches[0].clientY; e.preventDefault(); }, {passive: false});
+                gc.addEventListener('touchend', e => {
+                    if (!sx || !sy) return;
+                    const dx = e.changedTouches[0].clientX - sx; const dy = e.changedTouches[0].clientY - sy;
+                    if (Math.max(Math.abs(dx), Math.abs(dy)) > 30) {
+                        if (Math.abs(dx) > Math.abs(dy)) this.move(dx > 0 ? 1 : 3); else this.move(dy > 0 ? 2 : 0);
+                    }
+                    sx = null; sy = null;
+                });
+            }
+        }
+        window.game = new Game2048();
+    </script>
+</body>
+</html>
